@@ -953,6 +953,7 @@ const recomputeStats = (currentTs = Date.now()) => {
 }
 
 const runDashboardTick = () => {
+  if (document.hidden) return
   now.value = Date.now()
   advanceServerClocks()
   recomputeStats(now.value)
@@ -1340,7 +1341,7 @@ onMounted(async () => {
 
   // 每秒更新 now 变量，使相对时间实时刷新
   runDashboardTick()
-  timeUpdateInterval = setInterval(runDashboardTick, 1000)
+  timeUpdateInterval = setInterval(runDashboardTick, 2000)
 
   if (currentView.value === 'map') {
     switchView('map')

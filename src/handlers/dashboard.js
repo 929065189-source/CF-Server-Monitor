@@ -18,6 +18,11 @@ import {
 
 const PROBE_FIELDS = ['ct', 'cu', 'cm', 'bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 
+// /api/servers 短缓存：D1 现查拼装约 1.7s，5s 内重复请求直接回缓存。
+// 按 canViewPrivate 分开存，避免私有视图串给公开访问。
+const SERVERS_API_CACHE_TTL_MS = 5000;
+const serversApiCache = new Map();
+
 // REST 接口中，丢包值为 null 表示该探针没有可用样本；此时隐藏对应的延迟和丢包字段。
 export function omitNullLossProbeFields(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
@@ -217,7 +222,13 @@ export async function handleServersAPI(request, env, sys) {
     return simpleAuthResponse();
   }
   markFrontendRealtimeActive();
-  
+
+  const cacheKey = canViewPrivate ? 'private' : 'public';
+  const cached = serversApiCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < SERVERS_API_CACHE_TTL_MS) {
+    return createSuccessResponse(cached.data);
+  }
+
   const results = (await getAllServers(env.DB, canViewPrivate)).map(withoutPrivateServerFields);
   const shouldIncludeLatencyHistory = sys.show_three_net_details === 'true';
   
@@ -298,5 +309,6 @@ export async function handleServersAPI(request, env, sys) {
     }
   };
 
+  serversApiCache.set(cacheKey, { at: Date.now(), data });
   return createSuccessResponse(data);
 }
