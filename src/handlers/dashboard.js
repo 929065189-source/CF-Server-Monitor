@@ -18,10 +18,12 @@ import {
 
 const PROBE_FIELDS = ['ct', 'cu', 'cm', 'bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 
-// /api/servers 短缓存：D1 现查拼装约 1.7s，5s 内重复请求直接回缓存。
-// 按 canViewPrivate 分开存，避免私有视图串给公开访问。
-const SERVERS_API_CACHE_TTL_MS = 5000;
-const serversApiCache = new Map();
+// /api/servers 短缓存：D1 现查拼装约 1.7s。用 Cache API（同 PoP 共享），
+// 内存缓存因 isolate 轮换命中率太低。按 canViewPrivate 分开存，避免私有视图串给公开访问。
+const SERVERS_API_CACHE_TTL_S = 5;
+function serversCacheKey(canViewPrivate) {
+  return new Request(`https://cache.internal/api/servers?view=${canViewPrivate ? 'private' : 'public'}`);
+}
 
 // REST 接口中，丢包值为 null 表示该探针没有可用样本；此时隐藏对应的延迟和丢包字段。
 export function omitNullLossProbeFields(item) {
@@ -223,11 +225,11 @@ export async function handleServersAPI(request, env, sys) {
   }
   markFrontendRealtimeActive();
 
-  const cacheKey = canViewPrivate ? 'private' : 'public';
-  const cached = serversApiCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < SERVERS_API_CACHE_TTL_MS) {
-    return createSuccessResponse(cached.data);
-  }
+  const cacheKey = serversCacheKey(canViewPrivate);
+  try {
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return hit;
+  } catch (_) { /* 缓存不可用时走现查 */ }
 
   const results = (await getAllServers(env.DB, canViewPrivate)).map(withoutPrivateServerFields);
   const shouldIncludeLatencyHistory = sys.show_three_net_details === 'true';
@@ -309,6 +311,11 @@ export async function handleServersAPI(request, env, sys) {
     }
   };
 
-  serversApiCache.set(cacheKey, { at: Date.now(), data });
-  return createSuccessResponse(data);
+  const response = createSuccessResponse(data);
+  try {
+    const toCache = new Response(response.clone().body, response);
+    toCache.headers.set('Cache-Control', `public, max-age=${SERVERS_API_CACHE_TTL_S}`);
+    await caches.default.put(cacheKey, toCache);
+  } catch (_) { /* 缓存写入失败不影响响应 */ }
+  return response;
 }
