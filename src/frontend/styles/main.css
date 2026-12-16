@@ -1065,7 +1065,6 @@ body::before {
     height: 100%;
     background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
     border-radius: 999px;
-    transition: width 0.18s ease;
 }
 
 .quota-label-with-help {
@@ -1611,7 +1610,6 @@ body::before {
 .stat-bar-fill {
     height: 100%;
     border-radius: 2px;
-    transition: width 0.18s ease;
 }
 
 .stat-value {

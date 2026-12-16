@@ -905,14 +905,15 @@ const applyPlaybackSamples = () => {
 
 const advanceServerClocks = () => {
   const currentTs = now.value
-  servers.value = servers.value.map(server => {
+  // 原地更新时间字段，不换数组/对象，避免每 tick 全部卡片重渲染
+  for (const server of servers.value) {
     const reportTs = getServerReportTimestamp(server, null)
     const isOnline = reportTs && (currentTs - reportTs) < TIME.ONLINE_THRESHOLD_MS
     const currentDisplayTs = getServerDisplayTimestamp(server) || getServerSampleTimestamp(server) || reportTs
     const elapsedMs = getPlaybackElapsedMs(currentTs, server.current_timestamp, PLAYBACK_TICK_MS)
     const nextDisplayTs = isOnline && currentDisplayTs ? currentDisplayTs + elapsedMs : currentDisplayTs
-    return withDisplayTiming(server, nextDisplayTs, currentTs)
-  })
+    Object.assign(server, withDisplayTiming(server, nextDisplayTs, currentTs))
+  }
   applyPlaybackSamples()
 }
 
