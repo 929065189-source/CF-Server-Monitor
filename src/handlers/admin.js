@@ -236,15 +236,24 @@ async function validateThemeUrlAvailable(themeUrl) {
   const rawIndexUrl = getThemeRawIndexUrl(themeUrl);
   if (!rawIndexUrl) return false;
 
-  try {
-    const res = await fetch(rawIndexUrl, {
-      method: 'GET',
-      headers: { 'User-Agent': 'CFSM-Theme-Validate' }
-    });
-    return res.ok;
-  } catch (_) {
-    return false;
+  // Same transient raw.githubusercontent.com failures as the theme asset
+  // proxy: retry before declaring the theme URL invalid.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) {
+      await new Promise(resolve => setTimeout(resolve, 250 * attempt * attempt));
+    }
+    try {
+      const res = await fetch(rawIndexUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'CFSM-Theme-Validate' }
+      });
+      if (res.ok) return true;
+      if (res.status !== 429 && res.status < 500) return false;
+    } catch (_) {
+      // fall through to retry
+    }
   }
+  return false;
 }
 
 async function deleteServer(db, id) {

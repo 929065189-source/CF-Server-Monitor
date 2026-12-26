@@ -345,13 +345,33 @@ async function fetchWithCache(rawUrl, contentType, workerCacheUrl, workerCacheTt
     }
   }
 
-  const originResponse = await fetch(rawUrl, {
-    headers: { 'User-Agent': 'CFSM-Theme-Proxy' }
-  });
+  // raw.githubusercontent.com intermittently returns 429/5xx to Worker
+  // egress IPs; a single failed fetch used to surface as a 503 asset and
+  // an unstyled page. Retry transient failures before giving up.
+  let originResponse = null;
+  let lastStatus = 502;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) {
+      await new Promise(resolve => setTimeout(resolve, 250 * attempt * attempt));
+    }
+    try {
+      originResponse = await fetch(rawUrl, {
+        headers: { 'User-Agent': 'CFSM-Theme-Proxy' }
+      });
+    } catch (_) {
+      originResponse = null;
+      lastStatus = 502;
+      continue;
+    }
+    if (originResponse.ok) break;
+    lastStatus = originResponse.status;
+    if (lastStatus !== 429 && lastStatus < 500) break;
+    originResponse = null;
+  }
 
-  if (!originResponse.ok) {
+  if (!originResponse) {
     return new Response('Theme file not found', {
-      status: originResponse.status,
+      status: lastStatus,
       headers: { 'Content-Type': 'text/plain;charset=UTF-8' }
     });
   }
